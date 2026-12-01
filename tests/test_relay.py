@@ -111,6 +111,30 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(endpoint.socket.packets, [relay.packet(AUDIO, (100, 49))])
         self.assertIsNone(endpoint.active)
 
+    def test_stable_system_id_takes_priority_over_display_index(self):
+        endpoint = self.endpoint()
+        endpoint.routes.append(relay.Route("county", 200, None, None))
+        worker = relay.Relay([endpoint], [
+            {"index": 0, "id": 30, "short_name": "city"},
+            {"index": 1, "id": 50, "short_name": "county"},
+        ])
+        worker.event({
+            "type": "call.start", "id": 5, "system_id": 30, "talkgroup": 100,
+            "patched_talkgroups": [100, 200], "sources": [{"unit": 41}],
+        })
+        worker.event({
+            "type": "call.start", "id": 6, "system_id": 50, "talkgroup": 100,
+            "patched_talkgroups": [100, 200], "sources": [{"unit": 49}],
+        })
+        with patch.object(relay.time, "monotonic", return_value=1.0):
+            worker.event(audio(5, 100, system=1, short_name="") | {"system_id": 30})
+            worker.event(audio(7, 100, system=0, short_name="") | {"system_id": 50})
+        worker.event({"type": "call.end", "id": 6, "short_name": "county"})
+        endpoint.tick(1.0)
+        endpoint.tick(1.02)
+        self.assertEqual(endpoint.socket.packets, [relay.packet(AUDIO, (100, 49))])
+        self.assertIsNone(endpoint.active)
+
 
 def audio(call_id, talkgroup, *, system=0, short_name="county"):
     return {

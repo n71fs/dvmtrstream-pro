@@ -1,12 +1,12 @@
 # DVMBridge live stream for Trunk Recorder Pro
 
-`dvmtrstream-pro` streams live call audio from Trunk Recorder Pro to DVMBridge. It uses the same raw PCM UDP format as the original dvmtrstream plugin and runs as a TR Pro subprocess. It uses TR Pro's 8 kHz audio for both analog and digital calls. [TR Pro plugin protocol](https://github.com/TrunkRecorder/trunk-recorder-pro/blob/main/docs/plugins/writing-plugins.md) · [Original dvmtrstream](https://github.com/DVMProject/dvmtrstream)
+`dvmtrstream-pro` streams live call audio from Trunk Recorder Pro to DVMBridge. It uses the same raw PCM UDP format as the original dvmtrstream plugin and runs as a TR Pro subprocess. It uses TR Pro's 8 kHz audio for both analog and digital calls. [TR Pro plugin protocol](https://github.com/TrunkRecorder/trunk-recorder-pro/blob/v0.6.0/docs/developer/plugins/protocol.md) · [Original dvmtrstream](https://github.com/DVMProject/dvmtrstream)
 
 ## Install on TR Pro
 
-Use Trunk Recorder Pro 0.3.8 and Python 3.10 or newer on Linux or macOS. The plugin uses only the Python standard library. The account running TR Pro needs `python3` on its PATH. For Docker, copy the executable into the container or mount it and make Python available inside the container.
+Plugin v0.1.1 supports the stable system IDs in Trunk Recorder Pro 0.6.0 and works with legacy events from TR Pro 0.3.8. Existing `shortName` and `TGID` stream settings carry over. The plugin requires Python 3.10 or newer on Linux or macOS and uses only the standard library. The account running TR Pro needs `python3` on its PATH. For Docker, copy the executable into the container or mount it and make Python available inside the container.
 
-If the GitHub release is publicly accessible, install it through **Plugins → Install from GitHub…** or with `trunk-pro plugin install https://github.com/n71fs/dvmtrstream-pro --tag v0.1.0`. Then open **Setup → Plugins**, add your streams, and turn the plugin on.
+Install it through **Plugins → Install from GitHub…** or with `trunk-pro plugin install https://github.com/n71fs/dvmtrstream-pro --tag v0.1.1`. For an existing GitHub install, use `trunk-pro plugin update dvmtrstream-pro`. Then open **Setup → Plugins** to manage your streams.
 
 To install by hand, extract the release archive or use this checkout. Copy the executable somewhere permanent and confirm that TR Pro can read its manifest.
 
@@ -71,6 +71,6 @@ Each datagram carries 4 bytes of length (320), 320 bytes of signed 16-bit little
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v -s tests
 ```
 
-The tests exercise packet bytes over localhost, shared-destination routing, source updates, frame assembly, queue expiry, and call handoff. For a recorder smoke test without an SDR, point a real-time TR Pro file source at an IQ file made with `trunk-pro tool dmrsynth`. [TR Pro synthetic DMR command](https://github.com/TrunkRecorder/trunk-recorder-pro/blob/main/docs/command-line.md#tool-dmrsynth)
+The tests exercise packet bytes over localhost, stable system IDs, shared-destination routing, source updates, frame assembly, queue expiry, and call handoff. For a recorder smoke test without an SDR, point a real-time TR Pro file source at an IQ file made with `trunk-pro tool dmrsynth`. [TR Pro synthetic DMR command](https://github.com/TrunkRecorder/trunk-recorder-pro/blob/v0.6.0/docs/developer/tools.md#tool-dmrsynth)
 
-The Linux smoke test used TR Pro 0.3.8 and DVMBridge 05.04A on loopback. DVMBridge opened and closed the synthetic call with the radio ID from TR Pro and its own configured destination talkgroup.
+The v0.1.1 Linux smoke tests replayed synthetic DMR in TR Pro 0.6.0 and 0.3.8 and checked the PCM, destination talkgroup, and source radio ID in the plugin's UDP packets. The v0.1.0 Linux smoke test also verified that DVMBridge 05.04A opened and closed a call with the radio ID from TR Pro and its own configured destination talkgroup.

@@ -12,7 +12,7 @@ import threading
 import time
 
 ID = "dvmtrstream-pro"
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 FRAME_BYTES = 320
 FRAME_MS = 20
 ID_MASK = 0xFFFFFF
@@ -286,7 +286,11 @@ def unsigned(value):
 class Relay:
     def __init__(self, endpoints, systems):
         self.endpoints = endpoints
-        self.systems = {system["index"]: system["short_name"] for system in systems}
+        self.systems_by_index = {system["index"]: system["short_name"] for system in systems}
+        self.systems_by_id = {
+            system["id"]: system["short_name"] for system in systems if unsigned(system.get("id"))
+        }
+        self.ids_by_name = {name: system_id for system_id, name in self.systems_by_id.items()}
         self.metadata = OrderedDict()
         self.invalid_audio = 0
         self.lock = threading.Lock()
@@ -295,12 +299,17 @@ class Relay:
 
     def event(self, message):
         kind = message.get("type")
-        system = message.get("short_name") or self.systems.get(message.get("system"), "")
+        system_id = unsigned(message.get("system_id"))
+        system = self.systems_by_id.get(system_id) or message.get("short_name")
+        if not system and not system_id:
+            system = self.systems_by_index.get(message.get("system"), "")
+        # The stable ID joins lifecycle and audio events. Older hosts only send a name or index.
+        system_key = system_id or self.ids_by_name.get(system, system)
         with self.lock:
             if kind == "audio":
-                self.audio(message, system)
+                self.audio(message, system, system_key)
             elif kind in CALL_TOPICS:
-                key = (system, message["id"])
+                key = (system_key, message["id"])
                 if kind == "call.end":
                     self.metadata.pop(key, None)
                     for endpoint in self.endpoints:
@@ -311,15 +320,15 @@ class Relay:
                     if len(self.metadata) > 4096:
                         self.metadata.popitem(last=False)
 
-    def audio(self, message, system):
-        key = (system, message["call_id"])
+    def audio(self, message, system, system_key):
+        key = (system_key, message["call_id"])
         talkgroup = unsigned(message.get("talkgroup"))
         call = self.metadata.get(key)
         if call is None:
             # TR Pro emits lifecycle events under the first site's call ID.
             twins = [
                 (other, meta) for other, meta in self.metadata.items()
-                if other[0] == system and meta.get("talkgroup") == talkgroup
+                if other[0] == system_key and meta.get("talkgroup") == talkgroup
             ]
             if len(twins) == 1:
                 key, call = twins[0]
