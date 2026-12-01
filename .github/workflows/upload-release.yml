@@ -1,22 +1,51 @@
-name: Verify v0.1.0 installation
+name: Publish and verify v0.1.1
 on:
   push:
-    branches: [release/v0.1.0]
+    branches: [release/v0.1.1]
 permissions:
-  contents: read
+  contents: write
 jobs:
-  install:
+  release:
     runs-on: ubuntu-latest
     steps:
-      - name: Install the public plugin release with TR Pro 0.3.8
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.1.1
+      - name: Test and package the plugin
         shell: bash
         run: |
           set -euo pipefail
-          archive=trunk-pro-0.3.8-linux-x86_64.tar.gz
-          curl --fail --silent --show-error --location --retry 3 --output "$archive" "https://github.com/TrunkRecorder/trunk-recorder-pro/releases/download/v0.3.8/$archive"
-          printf '%s  %s\n' b05de4fd03089355ba6b02b8bea253287ed88edb9be794bedf085e73e9599101 "$archive" | sha256sum -c -
-          tar -xzf "$archive" trunk-pro-0.3.8-linux-x86_64/trunk-pro
-          trp=./trunk-pro-0.3.8-linux-x86_64/trunk-pro
-          "$trp" plugin install "https://github.com/$GITHUB_REPOSITORY" --tag v0.1.0 --config "$RUNNER_TEMP/config.json"
-          "$RUNNER_TEMP/plugins/dvmtrstream-pro/dvmtrstream-pro" --version
-          "$trp" plugin list --config "$RUNNER_TEMP/config.json"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -v -s tests
+          mkdir dist
+          ./dvmtrstream-pro --describe > dist/dvmtrstream-pro-0.1.1.manifest.json
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu universal-apple-darwin; do
+            name="dvmtrstream-pro-0.1.1-$target"
+            git archive --format=tar.gz --prefix="$name/" --output="dist/$name.tar.gz" HEAD README.md dvmtrstream-pro example-config.json
+          done
+          cd dist
+          sha256sum *.tar.gz *.manifest.json > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Upload and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release upload v0.1.1 dist/SHA256SUMS dist/*.manifest.json dist/*.tar.gz
+          gh release edit v0.1.1 --draft=false --latest
+      - name: Verify installing and updating with TR Pro 0.6.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=trunk-pro-0.6.0-linux-x86_64.tar.gz
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/TrunkRecorder/trunk-recorder-pro/releases/download/v0.6.0/$archive"
+          printf '%s  %s\n' c751339f6e028d7578c3458923e7ce46f315e39505914226e15998305adee2ed "$archive" | sha256sum -c -
+          tar -xzf "$archive" trunk-pro-0.6.0-linux-x86_64/trunk-pro
+          trp=./trunk-pro-0.6.0-linux-x86_64/trunk-pro
+          config="$RUNNER_TEMP/config.json"
+          cp example-config.json "$config"
+          sed -i '/"path":/d' "$config"
+          "$trp" plugin install "https://github.com/$GITHUB_REPOSITORY" --tag v0.1.0 --config "$config"
+          "$trp" plugin update dvmtrstream-pro --config "$config"
+          test "$("$RUNNER_TEMP/plugins/dvmtrstream-pro/dvmtrstream-pro" --version)" = 'dvmtrstream-pro 0.1.1'
+          python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["plugins"]["dvmtrstream-pro"]["settings"]["streams"] == json.load(open(sys.argv[2]))["plugins"]["dvmtrstream-pro"]["settings"]["streams"]' "$config" example-config.json
